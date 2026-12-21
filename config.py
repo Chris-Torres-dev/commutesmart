@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import secrets
 from datetime import timedelta
 from pathlib import Path
 
@@ -21,18 +22,25 @@ def _get_env(name: str, default: str | None = None) -> str | None:
 
 
 class Config:
-    SECRET_KEY = _get_env("FLASK_SECRET_KEY", "commutesmart-dev-secret")
+    PRODUCTION = os.getenv("FLASK_ENV", "development") == "production"
+    SECRET_KEY = os.getenv("FLASK_SECRET_KEY")
+    if not SECRET_KEY:
+        if PRODUCTION:
+            raise RuntimeError("Set FLASK_SECRET_KEY before starting in production.")
+        SECRET_KEY = secrets.token_hex(32)
+    OFFLINE = os.getenv("COMMUTESMART_OFFLINE", "0") == "1"
     SQLALCHEMY_DATABASE_URI = f"sqlite:///{(BASE_DIR / 'commutesmart.db').as_posix()}"
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    DEBUG = os.getenv("FLASK_ENV", "development") == "development"
-    GOOGLE_MAPS_API_KEY = _get_env("GOOGLE_MAPS_API_KEY")
-    NEWSAPI_KEY = _get_env("NEWSAPI_KEY")
-    COLLECT_API_KEY = _get_env("COLLECT_API_KEY")
-    OPENAI_API_KEY = _get_env("OPENAI_API_KEY")
+    DEBUG = False
+    GOOGLE_MAPS_API_KEY = None if OFFLINE else _get_env("GOOGLE_MAPS_API_KEY")
+    NEWSAPI_KEY = None if OFFLINE else _get_env("NEWSAPI_KEY")
+    COLLECT_API_KEY = None if OFFLINE else _get_env("COLLECT_API_KEY")
+    OPENAI_API_KEY = None if OFFLINE else _get_env("OPENAI_API_KEY")
     SESSION_COOKIE_NAME = "commutesmart_session"
     WTF_CSRF_ENABLED = True
     WTF_CSRF_TIME_LIMIT = 3600
-    SESSION_COOKIE_SECURE = True
+    SESSION_COOKIE_SECURE = PRODUCTION
+    REMEMBER_COOKIE_SECURE = PRODUCTION
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"
     PERMANENT_SESSION_LIFETIME = timedelta(seconds=86400)

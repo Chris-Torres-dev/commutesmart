@@ -20,7 +20,17 @@ from services.news_service import get_news
 
 class ServiceTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.multiple(
+            Config, OFFLINE=False, GOOGLE_MAPS_API_KEY=None, NEWSAPI_KEY=None,
+            COLLECT_API_KEY=None, OPENAI_API_KEY=None,
+        ))
         _mta_cache.clear()
+
+    def test_offline_skips_network(self):
+        with patch.object(Config, "OFFLINE", True), patch("requests.get") as fetch:
+            self.assertIsNone(get_subway_alerts())
+            self.assertIsNone(get_station_status())
+            fetch.assert_not_called()
 
     @patch("services.mta_service.requests.get")
     def test_mta_service_fallback(self, mock_get):

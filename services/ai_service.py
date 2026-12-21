@@ -61,7 +61,7 @@ def _rule_based_pick(profile: dict[str, Any], plans: list[dict[str, Any]]) -> di
 
 
 def _openai_api_key() -> str | None:
-    return os.getenv("OPENAI_API_KEY") or Config.OPENAI_API_KEY
+    return Config.OPENAI_API_KEY
 
 
 def _chat_model_candidates() -> list[str]:

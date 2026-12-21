@@ -80,6 +80,8 @@ def _set_cached(cache_key: str, value: Any) -> Any:
 
 
 def _request_json(url: str, cache_key: str) -> dict[str, Any] | None:
+    if Config.OFFLINE:
+        return None
     cached = _get_cached(cache_key, 60)
     if cached is not None:
         return cached
@@ -94,6 +96,8 @@ def _request_json(url: str, cache_key: str) -> dict[str, Any] | None:
 
 
 def _request_feed(url: str, cache_key: str) -> bytes | None:
+    if Config.OFFLINE:
+        return None
     cached = _get_cached(cache_key, 60)
     if cached is not None:
         return cached
@@ -226,7 +230,7 @@ def get_subway_alerts(lines: list[str] | None = None) -> dict[str, Any] | None:
             line_feeds.append(feed_info)
 
     return {
-        "alerts": filtered_alerts or alerts,
+        "alerts": filtered_alerts,
         "line_feeds": line_feeds,
         "source": "mta_json",
         "updated_at": time.time(),
@@ -260,7 +264,9 @@ def get_mta_snapshot(lines: list[str] | None = None, routes: list[str] | None = 
         "subway_alerts": subway_payload.get("alerts", []),
         "bus_alerts": bus_payload.get("alerts", []),
         "line_feeds": subway_payload.get("line_feeds", []),
-        "source": "live" if subway is not None or bus is not None else "fallback",
+        "source": "live" if subway is not None and bus is not None else (
+            "partial" if subway is not None or bus is not None else "fallback"
+        ),
     }
 
 

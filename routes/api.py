@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime
+from math import isfinite
 
 from flask import Blueprint, jsonify, request, session
 from flask_login import current_user
@@ -11,6 +12,7 @@ from models.profile import Profile
 from models.spend_log import SpendLog
 from routes import (
     add_guest_spend_log,
+    get_guest_spend_logs,
     current_week_start,
     get_onboarding_data,
     login_or_guest_required,
@@ -28,11 +30,6 @@ from services import ai_service
 api_bp = Blueprint("api", __name__)
 CHAT_HISTORY_SESSION_KEY = "chat_history"
 MAX_CHAT_HISTORY_MESSAGES = 12
-
-
-def get_current_week_start():
-    today = datetime.utcnow().date()
-    return today - timedelta(days=today.weekday())
 
 
 def _normalize_chat_message(value: object) -> str:
@@ -192,42 +189,68 @@ def export_summary():
 
 
 @api_bp.route("/api/budget/add", methods=["POST"])
+@login_or_guest_required
 def budget_add():
+    payload = request.get_json(silent=True) or {}
+    try:
+        amount = float(payload.get("amount"))
+    except (ValueError, TypeError, AttributeError, OverflowError):
+        amount = 0
+    if not isfinite(amount) or not 0 < amount < 10000:
+        return {"ok": False, "error": "Enter a positive amount below $10,000."}, 400
+    modes = get_onboarding_data().get("transport_modes") or ["subway"]
+    entry = dict(
+        amount_spent=amount,
+        week_start_date=current_week_start(),
+        transport_mode=modes[0],
+        notes="Dashboard budget bar",
+        created_at=datetime.utcnow(),
+    )
     if current_user.is_authenticated:
-        payload = request.get_json(silent=True) or {}
-        amount = safe_float(payload.get("amount"), 0.0, minimum=0.0, maximum=9999.0)
-        if 0 < amount < 10000:
-            profile = Profile.query.filter_by(user_id=current_user.id).first()
-            entry = SpendLog(
-                user_id=current_user.id,
-                amount_spent=amount,
-                week_start_date=get_current_week_start(),
-                transport_mode=(profile.transport_modes[0] if profile and profile.transport_modes else "subway"),
-                notes="Dashboard budget bar",
-                created_at=datetime.utcnow(),
-            )
-            db.session.add(entry)
-            db.session.commit()
-    return {"ok": True}, 200
+        db.session.add(SpendLog(user_id=current_user.id, **entry))
+        db.session.commit()
+    else:
+        entry["week_start_date"] = entry["week_start_date"].isoformat()
+        entry["created_at"] = entry["created_at"].isoformat()
+        add_guest_spend_log(entry)
+    return _budget_result()
+
+
+def _budget_result():
+    finance = build_finance_payload(get_onboarding_data())
+    return {"ok": True, "spent": finance["metrics"]["week"]}
 
 
 @api_bp.route("/api/budget/reset", methods=["POST"])
+@login_or_guest_required
 def budget_reset():
+    week = current_week_start()
     if current_user.is_authenticated:
-        week_start = get_current_week_start()
-        SpendLog.query.filter_by(user_id=current_user.id, week_start_date=week_start).delete()
+        SpendLog.query.filter_by(user_id=current_user.id, week_start_date=week).delete()
         db.session.commit()
-    return {"ok": True}, 200
+    else:
+        session["guest_spend_logs"] = [
+            log for log in get_guest_spend_logs() if log["week_start_date"] != week.isoformat()
+        ]
+    return _budget_result()
 
 
 @api_bp.route("/api/budget/delete-last", methods=["POST"])
+@login_or_guest_required
 def budget_delete_last():
+    week = current_week_start()
     if current_user.is_authenticated:
-        last = SpendLog.query.filter_by(user_id=current_user.id).order_by(SpendLog.created_at.desc()).first()
+        last = SpendLog.query.filter_by(
+            user_id=current_user.id, week_start_date=week
+        ).order_by(SpendLog.created_at.desc(), SpendLog.id.desc()).first()
         if last:
             db.session.delete(last)
             db.session.commit()
-    return {"ok": True}, 200
+    else:
+        logs = get_guest_spend_logs()
+        if logs and logs[-1]["week_start_date"] == week.isoformat():
+            session["guest_spend_logs"] = logs[:-1]
+    return _budget_result()
 
 
 @api_bp.route("/health")

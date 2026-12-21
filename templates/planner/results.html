@@ -11,7 +11,7 @@
       </div>
     </div>
 
-    <form class="surface-panel planner-form" id="plan-form" method="get">
+    <form class="surface-panel planner-form" id="plan-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       <label class="input-group">
         <span>Origin</span>
@@ -58,6 +58,8 @@
       </p>
     </div>
 
+    <p class="section-copy">Sample costs use historical rates. Check current fares, tolls and parking before you travel.</p>
+
     <div class="planner-toolbar">
       <div class="planner-toggle" data-sort-buttons>
         <button class="sort-button {% if sort_by == 'cheapest' %}is-active{% endif %}" type="button" data-sort="cost">Cheapest first</button>
@@ -86,7 +88,7 @@
           <div class="plan-stats">
             <div>
               <p class="label">Weekly cost</p>
-              <p class="big-number {% if plan.plan_name == cheapest_plan_name %}savings-text{% endif %}">${{ "%.0f"|format(plan.weekly_cost) }}</p>
+              <p class="big-number {% if plan.plan_name == cheapest_plan_name %}savings-text{% endif %}">${{ "%.2f"|format(plan.weekly_cost) }}</p>
             </div>
             <div>
               <p class="label">Travel time</p>
@@ -100,10 +102,10 @@
 
           {% if plan.breakdown %}
             <div class="breakdown-list">
-              <span>Gas <strong>${{ "%.0f"|format(plan.breakdown.gas) }}</strong></span>
-              <span>Tolls <strong>${{ "%.0f"|format(plan.breakdown.tolls) }}</strong></span>
-              <span>Parking <strong>${{ "%.0f"|format(plan.breakdown.parking) }}</strong></span>
-              <span>Total <strong>${{ "%.0f"|format(plan.breakdown.total) }}</strong></span>
+              <span>Gas <strong>${{ "%.2f"|format(plan.breakdown.gas) }}</strong></span>
+              <span>Tolls <strong>${{ "%.2f"|format(plan.breakdown.tolls) }}</strong></span>
+              <span>Parking <strong>${{ "%.2f"|format(plan.breakdown.parking) }}</strong></span>
+              <span>Total <strong>${{ "%.2f"|format(plan.breakdown.total) }}</strong></span>
             </div>
             {% if plan.needs_toll_confirmation %}
               <p class="section-copy">{{ plan.confirmation_prompt }}</p>

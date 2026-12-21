@@ -165,6 +165,18 @@
       }
     </script>
     <script>
+      if (!window.Chart) {
+        const series = JSON.parse(document.getElementById("chart-data").textContent);
+        for (const period of ["weekly", "monthly"]) {
+          const list = document.createElement("ul");
+          series[period + "_labels"].forEach((label, index) => {
+            const row = document.createElement("li");
+            row.textContent = label + " · $" + series[period + "_amounts"][index].toFixed(2);
+            list.appendChild(row);
+          });
+          document.getElementById(period + "Chart").replaceWith(list);
+        }
+      } else {
       const chartData = JSON.parse(
         document.getElementById("chart-data").textContent
       );
@@ -265,6 +277,7 @@
         },
         options: chartDefaults,
       });
+      }
     </script>
   {% endif %}
   <script src="{{ url_for('static', filename='js/budget.js') }}"></script>

@@ -139,6 +139,8 @@ def logout():
         logout_user()
     session.pop("guest_mode", None)
     session.pop("is_guest", None)
+    session.pop("guest_spend_logs", None)
+    session.pop("guest_saved_plan", None)
     session.pop("onboarding_data", None)
     session.pop("chat_history", None)
     flash("You're all set. Come back anytime.", "info")

@@ -24,6 +24,7 @@ from models.user import User
 from routes.finance import get_week_start
 
 SMOKE_TESTS = [
+    "test_guest_budget_session",
     "test_budget_add_endpoint",
     "test_budget_reset_endpoint",
     "test_budget_delete_endpoint",
@@ -215,6 +216,21 @@ class SmokeTestsV13(unittest.TestCase):
             headers={"X-CSRFToken": csrf_token, "Referer": f"{self.base_url}/dashboard"},
             base_url=self.base_url,
         )
+
+    def test_guest_budget_session(self):
+        self._set_guest_session()
+        token = self._get_dashboard_csrf()
+        for action, total in [("add", 2.9), ("add", 5.8), ("delete-last", 2.9), ("reset", 0)]:
+            result = self.client.post(
+                "/api/budget/" + action, json={"amount": 2.9},
+                headers={"X-CSRFToken": token, "Referer": f"{self.base_url}/dashboard"},
+                base_url=self.base_url,
+            )
+            self.assertEqual(result.status_code, 200)
+            self.assertAlmostEqual(result.json["spent"], total)
+        self.client.get("/logout", base_url=self.base_url)
+        with self.client.session_transaction() as state:
+            self.assertNotIn("guest_spend_logs", state)
 
     def test_budget_add_endpoint(self):
         user = self._create_user("budget-add@example.com")

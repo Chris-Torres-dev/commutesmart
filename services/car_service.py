@@ -113,6 +113,7 @@ def calculate_car_cost(
         "parking": parking_total,
         "total": total,
         "drive_time": route["duration_seconds"],
+        "estimated": route["estimated"],
         "distance_miles": distance_miles,
         "gas_price": gas_price,
         "toll_names": toll_info["toll_names"],

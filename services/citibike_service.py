@@ -16,6 +16,8 @@ _citibike_last_fetched: float | None = None
 def get_station_status(limit: int = 8) -> dict[str, Any] | None:
     global _citibike_cache, _citibike_last_fetched
 
+    if Config.OFFLINE:
+        return None
     if _citibike_cache and cache_is_fresh(_citibike_last_fetched, Config.CITIBIKE_CACHE_DURATION):
         return _citibike_cache
 

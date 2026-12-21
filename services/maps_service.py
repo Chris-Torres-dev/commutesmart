@@ -48,8 +48,9 @@ def infer_borough(address: str) -> str:
 
 
 def _lookup_distance(origin: str, destination: str) -> float:
-    borough_pair = tuple(sorted((infer_borough(origin), infer_borough(destination))))
-    return _DISTANCE_MATRIX.get(borough_pair, 8.5)
+    # The matrix stores each pair once, in borough order rather than alphabetical order.
+    pair = (infer_borough(origin), infer_borough(destination))
+    return _DISTANCE_MATRIX.get(pair, _DISTANCE_MATRIX.get(pair[::-1], 8.5))
 
 
 def _fallback_estimate(origin: str, destination: str, mode: str) -> dict[str, Any]:

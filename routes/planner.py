@@ -92,11 +92,12 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
     plans: list[dict] = []
     if "subway" in modes or "bus" in modes:
         transit_route = get_route(origin, destination, mode="transit")
+        transit_mode = "subway" if "subway" in modes else "bus"
         pay_per_ride = round(Config.OMNY_PER_RIDE * days * trips, 2)
         plans.append(
             {
                 "plan_name": "Pay-per-ride",
-                "mode": "subway",
+                "mode": transit_mode,
                 "weekly_cost": pay_per_ride,
                 "duration_minutes": round(transit_route["duration_seconds"] / 60),
                 "best_for": "Lighter commute weeks",
@@ -109,7 +110,7 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
         plans.append(
             {
                 "plan_name": "OMNY weekly cap",
-                "mode": "subway",
+                "mode": transit_mode,
                 "weekly_cost": Config.OMNY_WEEKLY_CAP,
                 "duration_minutes": round(transit_route["duration_seconds"] / 60),
                 "best_for": "Frequent riders",
@@ -157,7 +158,7 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
                 "best_for": "Door-to-door speed",
                 "summary": "Fastest when you need control, but cost climbs fast.",
                 "icon": "fa-car-side",
-                "estimated": False,
+                "estimated": car_cost["estimated"],
                 "distance_miles": car_cost["distance_miles"],
                 "breakdown": {
                     "gas": car_cost["gas"],

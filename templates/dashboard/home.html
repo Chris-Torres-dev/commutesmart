@@ -55,7 +55,7 @@
       <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
         <input type="number" id="spend-input"
                placeholder="$ spent"
-               min="0" max="999" step="0.50"
+               min="0.01" max="9999.99" step="0.01" required
                style="width:90px; padding:6px 10px; border-radius:8px;
                       background:var(--bg-input); border:1px solid var(--border);
                       color:var(--text-primary); font-size:13px; font-weight:700;">
@@ -93,6 +93,13 @@
           </div>
         </div>
         {% set all_alerts = (mta_snapshot.subway_alerts + mta_snapshot.bus_alerts)[:4] %}
+        {% if mta_snapshot.source == "fallback" %}
+          <p class="section-copy">Live alerts are unavailable. Check the MTA before traveling.</p>
+        {% elif mta_snapshot.source == "partial" %}
+          <p class="section-copy">Some transit feeds are unavailable.</p>
+        {% elif not all_alerts %}
+          <p class="section-copy">No matching alerts in the latest snapshot.</p>
+        {% endif %}
         {% if all_alerts %}
           <div class="alert-stack">
             {% for alert in all_alerts %}
@@ -162,24 +169,12 @@
 {% block scripts %}
   <script>
     const WEEKLY_BUDGET = {{ "%.2f"|format(finance.budget) }};
-    const SERVER_WEEK_SPEND = {{ "%.2f"|format(finance.metrics.week if current_user.is_authenticated else 0) }};
-    const isLoggedInUser = {{ 'true' if current_user.is_authenticated else 'false' }};
+    const SERVER_WEEK_SPEND = {{ "%.2f"|format(finance.metrics.week) }};
     const chatForm = document.getElementById("chat-form");
     const chatMessages = document.getElementById("chat-messages");
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content");
 
-    function getBudgetData() {
-      const stored = localStorage.getItem("cs_budget");
-      return stored ? JSON.parse(stored) : { spent: 0, entries: [] };
-    }
-
-    function saveBudgetData(data) {
-      localStorage.setItem("cs_budget", JSON.stringify(data));
-    }
-
-    function updateBudgetBar() {
-      const data = getBudgetData();
-      const spent = Number(data.spent || 0);
+    function updateBudgetBar(spent) {
       const pct = Math.min((spent / WEEKLY_BUDGET) * 100, 100);
       const remaining = WEEKLY_BUDGET - spent;
       const label = document.getElementById("budget-label");
@@ -204,74 +199,43 @@
       else fill.style.background = "var(--orange)";
     }
 
+    let savingBudget = false;
     async function postBudgetAction(url, payload = {}) {
+      if (savingBudget) return;
+      savingBudget = true;
       try {
-        await fetch(url, {
+        const response = await fetch(url, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "X-CSRFToken": csrfToken || "",
-          },
+          headers: { "Content-Type": "application/json", "X-CSRFToken": csrfToken || "" },
           body: JSON.stringify(payload),
         });
-      } catch (error) {
-        // Local storage already keeps the dashboard responsive.
+        const data = await response.json();
+        if (!response.ok || !data.ok) throw new Error();
+        updateBudgetBar(data.spent);
+        return true;
+      } catch {
+        alert("Could not save this change. Refresh the page and try again.");
+      } finally {
+        savingBudget = false;
       }
     }
 
-    function addSpend() {
+    async function addSpend() {
       const input = document.getElementById("spend-input");
-      const amount = parseFloat(input?.value || "");
-      if (!amount || amount <= 0) return;
-
-      const data = getBudgetData();
-      data.spent = Math.round((Number(data.spent || 0) + amount) * 100) / 100;
-      data.entries = data.entries || [];
-      data.entries.push({ amount, timestamp: new Date().toISOString() });
-      saveBudgetData(data);
-      if (input) input.value = "";
-      updateBudgetBar();
-      postBudgetAction("/api/budget/add", { amount });
+      const amount = input.valueAsNumber;
+      if (!input.reportValidity() || !(amount > 0)) return;
+      if (await postBudgetAction("/api/budget/add", { amount })) input.value = "";
     }
 
     function resetBudget() {
-      if (!confirm("Reset your weekly budget? This clears all entries.")) return;
-      saveBudgetData({ spent: 0, entries: [] });
-      updateBudgetBar();
-      postBudgetAction("/api/budget/reset");
+      if (confirm("Clear this week's spending entries?")) postBudgetAction("/api/budget/reset");
     }
 
     function deleteLastEntry() {
-      const data = getBudgetData();
-      data.entries = data.entries || [];
-      if (!data.entries.length) return;
-      const last = data.entries.pop();
-      data.spent = Math.max(0, Math.round((Number(data.spent || 0) - Number(last.amount || 0)) * 100) / 100);
-      saveBudgetData(data);
-      updateBudgetBar();
       postBudgetAction("/api/budget/delete-last");
     }
 
-    function syncBudgetDataFromServer() {
-      const today = new Date();
-      if (today.getDay() === 1 && today.getHours() < 6) {
-        const lastReset = localStorage.getItem("cs_budget_last_reset");
-        const thisMonday = today.toDateString();
-        if (lastReset !== thisMonday) {
-          saveBudgetData({ spent: 0, entries: [] });
-          localStorage.setItem("cs_budget_last_reset", thisMonday);
-        }
-      }
-
-      const existing = getBudgetData();
-      if (isLoggedInUser && (!existing.entries?.length || Number(existing.spent || 0) < SERVER_WEEK_SPEND)) {
-        const seededEntries = SERVER_WEEK_SPEND > 0 ? [{ amount: SERVER_WEEK_SPEND, timestamp: new Date().toISOString() }] : [];
-        saveBudgetData({ spent: SERVER_WEEK_SPEND, entries: seededEntries });
-      }
-      updateBudgetBar();
-    }
-
-    document.addEventListener("DOMContentLoaded", syncBudgetDataFromServer);
+    updateBudgetBar(SERVER_WEEK_SPEND);
 
     function appendMessage(text, sender) {
       const container = document.getElementById("chat-messages");
