@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import os
+from datetime import date
+from html import unescape
 
 from flask import Flask, render_template, request, session, url_for
 from flask_limiter.errors import RateLimitExceeded
 
-from config import Config, missing_env_keys
+from config import PRICES, PRICES_CHECKED, UPCOMING_PRICE_CHANGES, Config, missing_env_keys
 from extensions import csrf, limiter
 from models import db, login_manager
 from routes import get_active_user, is_guest_mode
@@ -36,6 +38,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(finance_bp)
     app.register_blueprint(api_bp)
     app.jinja_env.filters["format_date"] = format_news_date
+    # Form values are stored HTML-escaped. Undo that once before Jinja escapes them for the page.
+    app.jinja_env.filters["plain"] = lambda value: unescape(str(value or ""))
+    checked = date.fromisoformat(PRICES_CHECKED)
 
     @app.context_processor
     def inject_globals():
@@ -43,6 +48,9 @@ def create_app(test_config: dict | None = None) -> Flask:
             "active_user": get_active_user(),
             "guest_mode": is_guest_mode(),
             "missing_api_keys": missing_env_keys(),
+            "prices": PRICES,
+            "prices_checked": f"{checked:%B} {checked.day}, {checked.year}",
+            "upcoming_price_changes": UPCOMING_PRICE_CHANGES,
         }
 
     @app.before_request

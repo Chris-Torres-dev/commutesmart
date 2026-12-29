@@ -18,6 +18,7 @@ from routes import (
     update_onboarding_data,
     validate_input,
 )
+from services.places import resolve_place, unknown_place_message
 
 onboarding_bp = Blueprint("onboarding", __name__, url_prefix="/onboarding")
 
@@ -26,14 +27,23 @@ def _to_bool(value: str | None) -> bool:
     return value in {"on", "true", "1", "yes"}
 
 
+def _check_address(address: str) -> str | None:
+    # With a Maps key, Google decides. Without one, only the built-in NYC places work.
+    if Config.GOOGLE_MAPS_API_KEY or resolve_place(address):
+        return None
+    return unknown_place_message(address)
+
+
 def _validate_step_update(step: int, payload: dict) -> str | None:
     if step == 1:
-        return validate_input(payload.get("home_address", ""), 255, "Home address")
+        address = payload.get("home_address", "")
+        return validate_input(address, 255, "Home address") or _check_address(address)
     if step == 2:
-        return validate_input(payload.get("school_name", ""), 120, "School name") or validate_input(
-            payload.get("school_address", ""),
-            255,
-            "School address",
+        address = payload.get("school_address", "")
+        return (
+            validate_input(payload.get("school_name", ""), 120, "School name")
+            or validate_input(address, 255, "School address")
+            or _check_address(address)
         )
     return None
 
@@ -119,7 +129,7 @@ def step(step: int):
         validation_error = _validate_step_update(step, updates)
         if validation_error:
             flash(validation_error, "warning")
-            return redirect(url_for("onboarding.step", step=step))
+            return _render_step(step, {**get_onboarding_data(), **updates}), 422
 
         data = update_onboarding_data(updates)
         if step == 5:
@@ -129,7 +139,10 @@ def step(step: int):
             return redirect(url_for("dashboard.home"))
         return redirect(url_for("onboarding.step", step=step + 1))
 
-    data = get_onboarding_data()
+    return _render_step(step, get_onboarding_data())
+
+
+def _render_step(step: int, data: dict) -> str:
     preview = budget_recommendation(data)
     return render_template(
         f"onboarding/step{step}.html",

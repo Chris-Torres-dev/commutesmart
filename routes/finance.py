@@ -6,6 +6,7 @@ from datetime import date, datetime, timedelta
 from flask import Blueprint, render_template
 from flask_login import current_user
 
+from config import Config
 from extensions import limiter
 from models.spend_log import SpendLog
 from routes import (
@@ -106,7 +107,7 @@ def get_spend_logs(profile_data: dict) -> list[dict]:
 
 def build_finance_payload(profile_data: dict) -> dict:
     logs = get_spend_logs(profile_data)
-    budget = float(profile_data.get("weekly_budget") or 34)
+    budget = float(profile_data.get("weekly_budget") or Config.DEFAULT_WEEKLY_BUDGET)
     today = date.today()
     week_start = current_week_start()
 

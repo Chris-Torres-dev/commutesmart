@@ -215,3 +215,13 @@
     padding: 12px 16px;
   }
 }
+
+.btn-primary {
+  text-align: center;
+}
+
+.budget-choice,
+.transport-choice,
+.toggle-pill {
+  justify-content: flex-start;
+}

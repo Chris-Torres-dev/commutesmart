@@ -3,7 +3,10 @@
 {% block body_class %}onboarding-page{% endblock %}
 
 {% block content %}
-  <section class="onboarding-shell" data-preview-cheapest="{{ preview.cheapest }}" data-preview-suggested="{{ preview.suggested }}">
+  <section class="onboarding-shell" data-preview-cheapest="{{ preview.cheapest }}" data-preview-suggested="{{ preview.suggested }}"
+    data-days="{{ data.days_per_week }}" data-trips="{{ data.trips_per_day }}" data-modes="{{ data.transport_modes|join(',') }}"
+    data-fare="{{ prices.transit_ride.amount }}" data-weekly-cap="{{ prices.transit_weekly_cap.amount }}"
+    data-bike-annual="{{ prices.citibike_annual.amount }}" data-bike-day="{{ prices.citibike_day_pass.amount }}" data-bike-ride="{{ prices.citibike_single_ride.amount }}">
     <div class="onboarding-topbar">
       <div>
         <p class="label">Step {{ step }} of 5</p>

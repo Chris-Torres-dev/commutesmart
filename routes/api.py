@@ -6,6 +6,7 @@ from math import isfinite
 from flask import Blueprint, jsonify, request, session
 from flask_login import current_user
 
+from config import Config
 from extensions import limiter
 from models import db
 from models.profile import Profile
@@ -86,7 +87,7 @@ def chat():
     context = {
         "home": "unknown",
         "school": "unknown",
-        "budget": 34.00,
+        "budget": Config.DEFAULT_WEEKLY_BUDGET,
         "methods": ["subway"],
         "days_per_week": 4,
     }
@@ -98,7 +99,7 @@ def chat():
                 {
                     "home": profile.home_address or "unknown",
                     "school": profile.school_name or profile.school_address or "unknown",
-                    "budget": float(profile.weekly_budget or 34.00),
+                    "budget": float(profile.weekly_budget or Config.DEFAULT_WEEKLY_BUDGET),
                     "methods": profile.transport_modes or ["subway"],
                     "days_per_week": int(profile.days_per_week or 4),
                 }
@@ -109,7 +110,7 @@ def chat():
             {
                 "home": guest_profile.get("home_address") or "unknown",
                 "school": guest_profile.get("school_name") or guest_profile.get("school_address") or "unknown",
-                "budget": float(guest_profile.get("weekly_budget") or 34.00),
+                "budget": float(guest_profile.get("weekly_budget") or Config.DEFAULT_WEEKLY_BUDGET),
                 "methods": guest_profile.get("transport_modes") or ["subway"],
                 "days_per_week": int(guest_profile.get("days_per_week") or 4),
             }
@@ -128,7 +129,7 @@ def chat():
 @login_or_guest_required
 def update_budget():
     payload = request.get_json(silent=True) or {}
-    budget = safe_float(payload.get("weekly_budget"), float(get_onboarding_data().get("weekly_budget") or 34), minimum=10.0, maximum=300.0)
+    budget = safe_float(payload.get("weekly_budget"), float(get_onboarding_data().get("weekly_budget") or Config.DEFAULT_WEEKLY_BUDGET), minimum=10.0, maximum=300.0)
     updates = {
         "weekly_budget": budget,
         "budget_alert_50": bool(payload.get("budget_alert_50", True)),

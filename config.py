@@ -20,6 +20,99 @@ def _get_env(name: str, default: str | None = None) -> str | None:
         logger.warning("WARNING: %s not set - using fallback mode", name)
     return value
 
+# The date someone last compared PRICES with its sources. Shown in the app.
+PRICES_CHECKED = "2026-12-29"
+
+_MTA_FARES = "https://www.mta.info/fares-tolls/subway-bus"
+_CITIBIKE = "https://citibikenyc.com/pricing"
+
+
+def _price(label, amount, unit, source_url, *, note="", verified=True, checked=PRICES_CHECKED):
+    return {
+        "label": label,
+        "amount": amount,
+        "unit": unit,
+        "source_url": source_url,
+        "checked": checked,
+        # False means the operator's own page did not confirm it. The app labels it an estimate.
+        "verified": verified,
+        "note": note,
+    }
+
+
+def _parking(borough, amount):
+    return _price(
+        f"Parking in {borough}", amount, "a day", None, verified=False, note="Rough planning figure with no published source."
+    )
+
+
+# The only place prices live. Update the amount, source and date together, then PRICES_CHECKED.
+PRICES = {
+    "transit_ride": _price("Subway or local bus ride", 3.00, "a ride", _MTA_FARES),
+    "transit_weekly_cap": _price(
+        "Subway and local bus weekly cap", 35.00, "in 7 days", _MTA_FARES, note="Rolling 7 days on the same card or device."
+    ),
+    "citibike_annual": _price("Citi Bike annual membership", 239.00, "a year", _CITIBIKE, note="Billed once, up front."),
+    "citibike_member_overage": _price(
+        "Citi Bike member extra time", 0.27, "a minute", _CITIBIKE, note="Classic bike, after 45 minutes."
+    ),
+    "citibike_single_ride": _price("Citi Bike single ride", 4.99, "a ride", _CITIBIKE, note="Classic bike, up to 30 minutes."),
+    "citibike_day_pass": _price("Citi Bike day pass", 25.00, "a day", _CITIBIKE, note="Classic bike rides up to 30 minutes."),
+    "citibike_casual_overage": _price(
+        "Citi Bike non-member extra time", 0.41, "a minute", _CITIBIKE, note="Classic bike, after 30 minutes."
+    ),
+    "congestion_toll": _price(
+        "Congestion Relief Zone toll",
+        9.00,
+        "a day",
+        "https://www.mta.info/fares-tolls/tolls/congestion-relief-zone/about",
+        note="Car with E-ZPass, peak hours, Manhattan at or below 60 St.",
+    ),
+    "mta_bridge_toll": _price(
+        "Verrazzano and other major MTA crossings",
+        7.46,
+        "each way",
+        "https://www.mta.info/fares-tolls/tolls/vehicle-types",
+        note="Car with a New York E-ZPass. Staten Island residents pay less.",
+    ),
+    "port_authority_toll": _price(
+        "Port Authority bridges and tunnels",
+        16.79,
+        "entering New York",
+        "https://www.panynj.gov/bridges-tunnels/en/tolls.html",
+        verified=False,
+        note="Car with E-ZPass, peak hours. From December 2025 and 2026 news reports; the official page could not be read.",
+    ),
+    "gas_gallon": _price(
+        "Regular gas in New York City",
+        3.38,
+        "a gallon",
+        "https://www.eia.gov/petroleum/gasdiesel/",
+        note="U.S. Energy Information Administration average for the week of December 21, 2026.",
+    ),
+    "parking_manhattan": _parking("Manhattan", 40.00),
+    "parking_brooklyn": _parking("Brooklyn", 15.00),
+    "parking_queens": _parking("Queens", 12.00),
+    "parking_bronx": _parking("the Bronx", 10.00),
+    "parking_staten_island": _parking("Staten Island", 8.00),
+}
+
+# Announced or reported changes that PRICES does not include yet.
+UPCOMING_PRICE_CHANGES = [
+    {
+        "text": "January 3, 2027: Port Authority peak E-ZPass toll reported to rise to $17.67.",
+        "source_url": "https://www.timeout.com/newyork/news/port-authority-is-jacking-up-tolls-and-fares-next-yearwhat-ny-and-nj-drivers-need-to-know-122326",
+    },
+    {
+        "text": "January 19, 2027: Citi Bike member e-bike rides up to 45 minutes reported to be capped at $3.65.",
+        "source_url": "https://abc7ny.com/post/nyc-citi-bike-caps-member-fares-365-freezes-prices-2029/20070440/",
+    },
+    {
+        "text": "Around April 2027: MTA fare and toll increase expected. The new amounts are not confirmed here.",
+        "source_url": "https://ny1.com/nyc/all-boroughs/traffic_and_transit/2026/12/16/some-mta-board-members-question-fare-increase-amid-affordability-concerns",
+    },
+]
+
 
 class Config:
     PRODUCTION = os.getenv("FLASK_ENV", "development") == "production"
@@ -45,39 +138,42 @@ class Config:
     SESSION_COOKIE_SAMESITE = "Lax"
     PERMANENT_SESSION_LIFETIME = timedelta(seconds=86400)
 
-    # MTA fares (as of 2025)
-    OMNY_PER_RIDE = 2.90
-    OMNY_WEEKLY_CAP = 34.00
-    MTA_30DAY_UNLIMITED = 132.00
-    FAIR_FARES_PER_RIDE = 1.45
+    # Every amount below comes from PRICES, so update it there.
+    OMNY_PER_RIDE = PRICES["transit_ride"]["amount"]
+    OMNY_WEEKLY_CAP = PRICES["transit_weekly_cap"]["amount"]
 
-    # Citi Bike pricing
-    CITIBIKE_MONTHLY = 17.99
-    CITIBIKE_DAY_PASS = 15.00
-    CITIBIKE_SINGLE_RIDE = 4.49
+    CITIBIKE_ANNUAL = PRICES["citibike_annual"]["amount"]
+    CITIBIKE_MEMBER_OVERAGE = PRICES["citibike_member_overage"]["amount"]
+    CITIBIKE_MEMBER_MINUTES = 45
+    CITIBIKE_SINGLE_RIDE = PRICES["citibike_single_ride"]["amount"]
+    CITIBIKE_DAY_PASS = PRICES["citibike_day_pass"]["amount"]
+    CITIBIKE_CASUAL_OVERAGE = PRICES["citibike_casual_overage"]["amount"]
+    CITIBIKE_CASUAL_MINUTES = 30
 
-    # NYC tolls (2025 rates)
+    # E-ZPass passenger-car rates.
     TOLLS = {
-        "holland_tunnel": 17.00,
-        "lincoln_tunnel": 17.00,
-        "george_washington": 17.00,
-        "battery_tunnel": 10.17,
-        "midtown_tunnel": 10.17,
-        "congestion_pricing_enter_manhattan": 9.00,
-        "verrazano": 22.00,
-        "goethals": 17.00,
-        "rba": 17.00,
+        "holland_tunnel": PRICES["port_authority_toll"]["amount"],
+        "lincoln_tunnel": PRICES["port_authority_toll"]["amount"],
+        "george_washington": PRICES["port_authority_toll"]["amount"],
+        "goethals": PRICES["port_authority_toll"]["amount"],
+        "battery_tunnel": PRICES["mta_bridge_toll"]["amount"],
+        "midtown_tunnel": PRICES["mta_bridge_toll"]["amount"],
+        "verrazano": PRICES["mta_bridge_toll"]["amount"],
+        "congestion_pricing_enter_manhattan": PRICES["congestion_toll"]["amount"],
     }
 
-    DEFAULT_GAS_PRICE_NYC = 3.45
+    DEFAULT_GAS_PRICE_NYC = PRICES["gas_gallon"]["amount"]
     DEFAULT_MPG = 28.0
     PARKING_ESTIMATES = {
-        "manhattan": 40.00,
-        "brooklyn": 15.00,
-        "queens": 12.00,
-        "bronx": 10.00,
-        "staten_island": 8.00,
+        "manhattan": PRICES["parking_manhattan"]["amount"],
+        "brooklyn": PRICES["parking_brooklyn"]["amount"],
+        "queens": PRICES["parking_queens"]["amount"],
+        "bronx": PRICES["parking_bronx"]["amount"],
+        "staten_island": PRICES["parking_staten_island"]["amount"],
     }
+
+    # A new profile starts at the most a subway and local bus rider can pay in a week.
+    DEFAULT_WEEKLY_BUDGET = OMNY_WEEKLY_CAP
 
     DAILY_AI_CALL_LIMIT = 50
     MAPS_CACHE_DURATION = 1800
@@ -140,7 +236,7 @@ class Config:
         },
         {
             "title": "CUNY ASAP Transit Support",
-            "summary": "Academic support programs that can include MetroCard help for eligible students.",
+            "summary": "Academic support programs that can include transit fare help for eligible students.",
             "url": "https://www.cuny.edu/about/administration/offices/undergraduate-studies/asap/",
             "published_at": "Program resource",
         },

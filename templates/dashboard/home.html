@@ -21,11 +21,12 @@
       </section>
     {% endif %}
 
+    {% if cheapest %}
     <div class="hero-duo">
       <article class="hero-panel route-card-best">
         <p class="label">Cheapest</p>
         <h2>{{ cheapest.plan_name }}</h2>
-        <p class="big-number savings-text">${{ "%.0f"|format(cheapest.weekly_cost) }}/week</p>
+        <p class="big-number savings-text">${{ "%.2f"|format(cheapest.weekly_cost) }}/week</p>
         <p class="hero-text">{{ cheapest.summary }}</p>
       </article>
       <article class="hero-panel hero-panel--accent">
@@ -35,6 +36,18 @@
         <p class="hero-text">{{ fastest.best_for }}</p>
       </article>
     </div>
+    <p class="section-copy trip-note">
+      {% if not data.home_address and not data.school_address %}Example trip: Brooklyn to Hunter College.{% endif %}
+      {% if fastest.estimated %}Distance and time are estimates.{% endif %}
+      <a href="{{ url_for('planner.results') }}#prices">Prices checked {{ prices_checked }}</a>.
+    </p>
+    {% elif place_error %}
+      <section class="surface-panel place-error" role="alert">
+        <h2>We need a clearer address</h2>
+        <p>{{ place_error }}</p>
+        <a class="btn-primary btn-inline" href="{{ url_for('onboarding.step', step=1) }}">Edit my trip</a>
+      </section>
+    {% endif %}
 
     <div style="margin-bottom: 16px;">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">

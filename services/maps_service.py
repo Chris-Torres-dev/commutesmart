@@ -6,78 +6,67 @@ from typing import Any
 
 from config import Config
 from services import make_cache_key, safe_get_json
+from services.places import Place, UnknownPlaceError, resolve_place, straight_line_miles, unknown_place_message
 
 logger = logging.getLogger(__name__)
 
 _maps_cache: dict[str, tuple[dict[str, Any], float]] = {}
 
-_DISTANCE_MATRIX = {
-    ("manhattan", "manhattan"): 3.2,
-    ("manhattan", "brooklyn"): 7.5,
-    ("manhattan", "queens"): 9.2,
-    ("manhattan", "bronx"): 11.0,
-    ("manhattan", "staten_island"): 16.0,
-    ("brooklyn", "brooklyn"): 5.5,
-    ("brooklyn", "queens"): 8.0,
-    ("brooklyn", "bronx"): 15.0,
-    ("brooklyn", "staten_island"): 14.0,
-    ("queens", "queens"): 6.8,
-    ("queens", "bronx"): 13.0,
-    ("queens", "staten_island"): 20.0,
-    ("bronx", "bronx"): 6.4,
-    ("bronx", "staten_island"): 24.0,
-    ("staten_island", "staten_island"): 8.5,
-}
-
+# Without Google Maps, distance is the straight line between two places times DETOUR_FACTOR.
+# Streets and tracks are not straight, and a detour of about 30 percent is a common planning
+# assumption. It is a rough guide, not a measured route.
+DETOUR_FACTOR = 1.3
+MIN_TRIP_MILES = 0.5
+# Average moving speeds in miles per hour, plus door-to-door minutes for walking to the
+# station, waiting or parking. These are planning assumptions too.
 _SPEEDS = {"transit": 14, "driving": 18, "bicycling": 9, "walking": 3}
+_ACCESS_MINUTES = {"transit": 10, "driving": 5}
+# A drive to or from Staten Island has to use this bridge to reach the rest of the city.
+_VERRAZZANO = (40.6066, -74.0447)
 
 
 def infer_borough(address: str) -> str:
-    value = (address or "").lower()
-    borough_map = {
-        "manhattan": ["manhattan", "new york, ny 100", "new york ny 100", "harlem", "soho"],
-        "brooklyn": ["brooklyn", "bklyn"],
-        "queens": ["queens", "jamaica", "astoria", "flushing"],
-        "bronx": ["bronx"],
-        "staten_island": ["staten island"],
-    }
-    for borough, hints in borough_map.items():
-        if any(hint in value for hint in hints):
-            return borough
-    return "manhattan"
+    place = resolve_place(address)
+    return place.borough if place else "manhattan"
 
 
-def _lookup_distance(origin: str, destination: str) -> float:
-    # The matrix stores each pair once, in borough order rather than alphabetical order.
-    pair = (infer_borough(origin), infer_borough(destination))
-    return _DISTANCE_MATRIX.get(pair, _DISTANCE_MATRIX.get(pair[::-1], 8.5))
+def _estimate_miles(start: Place, end: Place, mode: str) -> float:
+    points = [(start.lat, start.lon), (end.lat, end.lon)]
+    if mode == "driving" and (start.borough == "staten_island") != (end.borough == "staten_island"):
+        points.insert(1, _VERRAZZANO)
+    straight = sum(straight_line_miles(a, b) for a, b in zip(points, points[1:]))
+    return max(straight * DETOUR_FACTOR, MIN_TRIP_MILES)
 
 
 def _fallback_estimate(origin: str, destination: str, mode: str) -> dict[str, Any]:
-    distance_miles = round(_lookup_distance(origin, destination) * 1.4, 2)
-    speed = _SPEEDS.get(mode, _SPEEDS["transit"])
-    duration_hours = max(distance_miles / speed, 0.15)
+    unknown = [address for address in (origin, destination) if resolve_place(address) is None]
+    if unknown:
+        raise UnknownPlaceError(unknown_place_message(*unknown))
+    start, end = resolve_place(origin), resolve_place(destination)
+    if start.precision == end.precision == "borough" and start.borough == end.borough:
+        raise UnknownPlaceError(
+            f"Both addresses only tell us {start.name}. Add a neighborhood or ZIP code to each one so we can estimate the distance."
+        )
+    miles = _estimate_miles(start, end, mode)
+    hours = miles / _SPEEDS.get(mode, _SPEEDS["transit"]) + _ACCESS_MINUTES.get(mode, 0) / 60
     return {
-        "duration_seconds": int(duration_hours * 3600),
-        "distance_meters": int(distance_miles * 1609.34),
+        "duration_seconds": round(hours * 3600),
+        "distance_meters": round(miles * 1609.34),
         "summary": f"Estimated {mode} route",
         "estimated": True,
-        "source": "fallback",
+        "source": "neighborhood_estimate",
+        "matched": [start.label, end.label],
     }
 
 
 def get_route(origin: str, destination: str, mode: str = "transit") -> dict[str, Any]:
+    """Return a Google route, or an offline estimate. Raises UnknownPlaceError rather than guessing."""
     cache_key = make_cache_key(origin, destination, mode)
     cached = _maps_cache.get(cache_key)
     if cached and (time.time() - cached[1]) < Config.MAPS_CACHE_DURATION:
         return cached[0]
 
-    if not origin or not destination:
-        result = _fallback_estimate(origin or "manhattan", destination or "manhattan", mode)
-        _maps_cache[cache_key] = (result, time.time())
-        return result
-
-    if not Config.GOOGLE_MAPS_API_KEY:
+    if not origin or not destination or not Config.GOOGLE_MAPS_API_KEY:
         result = _fallback_estimate(origin, destination, mode)
         _maps_cache[cache_key] = (result, time.time())
         return result

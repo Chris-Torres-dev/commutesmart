@@ -24,11 +24,11 @@
 
     <label class="input-group">
       <span>School name</span>
-      <input type="text" name="school_name" value="{{ data.school_name }}" placeholder="Hunter College" required>
+      <input type="text" name="school_name" value="{{ data.school_name|plain }}" placeholder="Hunter College" required>
     </label>
     <label class="input-group">
       <span>School address</span>
-      <input type="text" name="school_address" value="{{ data.school_address }}" placeholder="695 Park Ave, New York, NY 10065" required>
+      <input type="text" name="school_address" value="{{ data.school_address|plain }}" placeholder="695 Park Ave, New York, NY 10065" required>
     </label>
     <div class="split-actions">
       <a class="btn-secondary" href="{{ url_for('onboarding.skip_step', step=2) }}">Skip</a>

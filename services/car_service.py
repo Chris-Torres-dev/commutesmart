@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import logging
+import re
 import time
 from typing import Any
 
 from config import Config
 from services import make_cache_key, safe_get_json
 from services.maps_service import get_route, infer_borough
+from services.places import resolve_place
 
 logger = logging.getLogger(__name__)
 
@@ -57,30 +59,43 @@ def get_live_gas_price() -> float:
     return Config.DEFAULT_GAS_PRICE_NYC
 
 
-def toll_detector(origin: str, destination: str) -> dict[str, Any]:
-    origin_borough = infer_borough(origin)
-    destination_borough = infer_borough(destination)
-    tolls: list[str] = []
-    needs_confirmation = False
+_TOLL_NOTES = {
+    "congestion_pricing_enter_manhattan": "the congestion toll once a day",
+    "verrazano": "the Verrazzano-Narrows Bridge each way",
+    "lincoln_tunnel": "a Port Authority crossing into New York",
+}
 
-    if "staten island" in origin.lower() or "staten island" in destination.lower():
-        tolls.append("verrazano")
-    if ("manhattan" in {origin_borough, destination_borough}) and ({origin_borough, destination_borough} & {"brooklyn", "queens", "bronx"}):
-        tolls.append("congestion_pricing_enter_manhattan")
-        needs_confirmation = True
-    if any(keyword in f"{origin} {destination}".lower() for keyword in ["new jersey", "nj", "jersey city", "newark"]):
-        tolls.append("lincoln_tunnel")
 
-    unique_tolls = []
-    for toll in tolls:
-        if toll not in unique_tolls:
-            unique_tolls.append(toll)
+def toll_detector(origin: str, destination: str, trips_per_day: int = 2) -> dict[str, Any]:
+    """Estimate one day's tolls. This is a rule of thumb, not a route check."""
+    places = [resolve_place(origin), resolve_place(destination)]
+    in_new_jersey = [
+        re.search(r"\b(?:new jersey|nj|jersey city|newark|hoboken)\b", address.lower()) is not None
+        for address in (origin, destination)
+    ]
+    # An address we cannot place is treated as Manhattan, as infer_borough does.
+    in_toll_zone = [
+        not nj and (place.in_toll_zone if place else True) for place, nj in zip(places, in_new_jersey)
+    ]
+    on_staten_island = [place is not None and place.borough == "staten_island" for place in places]
 
+    charges: dict[str, int] = {}
+    if on_staten_island[0] != on_staten_island[1] and not any(in_new_jersey):
+        charges["verrazano"] = trips_per_day
+    if in_toll_zone[0] != in_toll_zone[1]:
+        charges["congestion_pricing_enter_manhattan"] = 1
+    if in_new_jersey[0] != in_new_jersey[1]:
+        charges["lincoln_tunnel"] = (trips_per_day + 1) // 2
+
+    included = " and ".join(_TOLL_NOTES[name] for name in charges)
     return {
-        "toll_names": unique_tolls,
-        "toll_cost": round(sum(Config.TOLLS.get(name, 0) for name in unique_tolls), 2),
-        "needs_confirmation": needs_confirmation,
-        "confirmation_prompt": "Does your route cross any tolls?" if needs_confirmation else "",
+        "toll_names": list(charges),
+        "toll_cost": round(sum(Config.TOLLS[name] * times for name, times in charges.items()), 2),
+        "needs_confirmation": True,
+        "confirmation_prompt": (
+            f"Toll estimate includes {included}. " if included else "No tolls included. "
+        )
+        + "Check your route for other tolled bridges and tunnels.",
     }
 
 
@@ -99,7 +114,7 @@ def calculate_car_cost(
     gas_price = get_live_gas_price()
     gas_cost = round((weekly_distance / max(effective_mpg, 1.0)) * gas_price, 2)
 
-    toll_info = toll_detector(origin, destination)
+    toll_info = toll_detector(origin, destination, trips_per_day)
     weekly_tolls = round(toll_info["toll_cost"] * days_per_week, 2)
 
     destination_borough = infer_borough(destination)

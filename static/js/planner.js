@@ -34,3 +34,10 @@ if (plansGrid && sortButtons.length) {
     button.addEventListener("click", () => sortCards(button.dataset.sort));
   });
 }
+
+const priceList = document.getElementById("prices");
+const openPriceList = () => {
+  if (priceList && window.location.hash === "#prices") priceList.open = true;
+};
+window.addEventListener("hashchange", openPriceList);
+openPriceList();

@@ -10,16 +10,16 @@
   <form method="post" class="form-stack" data-onboarding-preview>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
     <div class="budget-choice-grid">
-      {% for value, text in [("18", "Under $20/week"), ("34", "$20-$35/week"), ("45", "$35-$50/week"), ("75", "$50-$100/week"), ("custom", "Custom")] %}
+      {% for value, text in [("18", "Under $20/week"), ("35", "$20-$35/week"), ("45", "$35-$50/week"), ("75", "$50-$100/week"), ("custom", "Custom")] %}
         <label class="budget-choice">
-          <input type="radio" name="budget_choice" value="{{ value }}" {% if (value != 'custom' and value|float == data.weekly_budget|float) or (value == 'custom' and data.weekly_budget not in [18, 34, 45, 75]) %}checked{% endif %}>
+          <input type="radio" name="budget_choice" value="{{ value }}" {% if (value != 'custom' and value|float == data.weekly_budget|float) or (value == 'custom' and data.weekly_budget not in [18, 35, 45, 75]) %}checked{% endif %}>
           <span>{{ text }}</span>
         </label>
       {% endfor %}
     </div>
     <label class="input-group" data-custom-budget>
       <span>Custom budget</span>
-      <input type="number" name="custom_budget" min="10" max="300" step="1" value="{{ data.weekly_budget if data.weekly_budget not in [18, 34, 45, 75] else '' }}" placeholder="Enter weekly budget">
+      <input type="number" name="custom_budget" min="10" max="300" step="1" value="{{ data.weekly_budget if data.weekly_budget not in [18, 35, 45, 75] else '' }}" placeholder="Enter weekly budget">
     </label>
 
     <div class="toggle-row">

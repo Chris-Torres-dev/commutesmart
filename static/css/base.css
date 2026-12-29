@@ -292,3 +292,9 @@ p {
     font-size: 13px;
   }
 }
+
+/* Beats the .site-nav a colors, which made this blue on yellow. */
+.site-nav a.nav-cta:not(.nav-ghost) {
+  background: var(--yellow);
+  color: #060E1A;
+}

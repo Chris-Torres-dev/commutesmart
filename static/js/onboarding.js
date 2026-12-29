@@ -12,16 +12,19 @@ if (shell) {
 
   const getSelectedModes = () => {
     const checked = Array.from(shell.querySelectorAll("input[name='transport_modes']:checked"));
-    return checked.map((input) => input.value);
+    if (shell.querySelector("input[name='transport_modes']")) return checked.map((input) => input.value);
+    return shell.dataset.modes.split(",").filter(Boolean);
   };
 
   const estimateWeeklyCost = () => {
-    const days = Number(shell.querySelector("input[name='days_per_week']")?.value || 4);
-    const trips = Number(shell.querySelector("select[name='trips_per_day']")?.value || 2);
+    const days = Number(shell.querySelector("input[name='days_per_week']")?.value || shell.dataset.days);
+    const trips = Number(shell.querySelector("select[name='trips_per_day']")?.value || shell.dataset.trips);
     const modes = getSelectedModes();
 
-    const transit = Math.min(34, 2.9 * days * trips);
-    const bike = days >= 4 ? 17.99 / 4.33 : Math.min(days * 15, days * trips * 4.49);
+    // Prices come from config.py through data attributes on the page.
+    const { fare, weeklyCap, bikeAnnual, bikeDay, bikeRide } = shell.dataset;
+    const transit = Math.min(Number(weeklyCap), fare * days * trips);
+    const bike = days >= 4 ? bikeAnnual / 52 : Math.min(days * bikeDay, days * trips * bikeRide);
     const car = days * trips * 4.75 + days * 15;
 
     const options = [];
@@ -30,7 +33,7 @@ if (shell) {
     if (modes.includes("car")) options.push(car);
 
     const cheapest = Math.round((Math.min(...options) || transit) * 100) / 100;
-    const suggested = Math.max(34, Math.round((cheapest + 5) * 100) / 100);
+    const suggested = Math.max(Number(weeklyCap), Math.round((cheapest + 5) * 100) / 100);
     return { cheapest, suggested };
   };
 

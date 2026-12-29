@@ -11,7 +11,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
     <label class="input-group">
       <span>Home address</span>
-      <input type="text" name="home_address" value="{{ data.home_address }}" placeholder="123 Main St, Brooklyn, NY" required>
+      <input type="text" name="home_address" value="{{ data.home_address|plain }}" placeholder="123 Main St, Brooklyn, NY" required>
     </label>
     <div class="split-actions">
       <a class="btn-secondary" href="{{ url_for('onboarding.skip_step', step=1) }}">Skip</a>

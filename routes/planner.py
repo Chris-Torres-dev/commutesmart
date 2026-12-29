@@ -26,6 +26,8 @@ from services.car_service import calculate_car_cost
 from services.citibike_service import get_station_status
 from services.maps_service import get_route
 from services.mta_service import get_mta_snapshot
+from services.places import UnknownPlaceError, known_place_labels
+from services.pricing import bike_week, transit_week
 
 planner_bp = Blueprint("planner", __name__, url_prefix="/plan")
 ALLOWED_SUBWAY_LINES = {"A", "C", "E", "B", "D", "F", "M", "G", "J", "Z", "N", "Q", "R", "W", "L", "1", "2", "3", "4", "5", "6", "S", "SI", "SIR"}
@@ -93,29 +95,27 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
     if "subway" in modes or "bus" in modes:
         transit_route = get_route(origin, destination, mode="transit")
         transit_mode = "subway" if "subway" in modes else "bus"
-        pay_per_ride = round(Config.OMNY_PER_RIDE * days * trips, 2)
+        week = transit_week(days, trips)
+        if week["cap_applied"]:
+            summary = (
+                f"{week['rides']} rides would cost ${week['uncapped']:.2f}, but the weekly cap stops you at "
+                f"${week['cost']:.0f}. It applies on its own when you tap with the same card or phone."
+            )
+        else:
+            summary = (
+                f"{week['rides']} rides at ${Config.OMNY_PER_RIDE:.2f} each. "
+                f"You never pay more than ${Config.OMNY_WEEKLY_CAP:.0f} in 7 days."
+            )
         plans.append(
             {
-                "plan_name": "Pay-per-ride",
+                "plan_name": " and ".join(name for name in ("subway", "bus") if name in modes).capitalize(),
                 "mode": transit_mode,
-                "weekly_cost": pay_per_ride,
+                "weekly_cost": week["cost"],
+                "cap_applied": week["cap_applied"],
                 "duration_minutes": round(transit_route["duration_seconds"] / 60),
-                "best_for": "Lighter commute weeks",
-                "summary": "Best when your class schedule changes often.",
-                "icon": "fa-train-subway",
-                "estimated": transit_route["estimated"],
-                "distance_miles": round(transit_route["distance_meters"] / 1609.34, 2),
-            }
-        )
-        plans.append(
-            {
-                "plan_name": "OMNY weekly cap",
-                "mode": transit_mode,
-                "weekly_cost": Config.OMNY_WEEKLY_CAP,
-                "duration_minutes": round(transit_route["duration_seconds"] / 60),
-                "best_for": "Frequent riders",
-                "summary": "Locks in transit spend once your rides stack up.",
-                "icon": "fa-wallet",
+                "best_for": "Most commute weeks",
+                "summary": summary,
+                "icon": "fa-train-subway" if transit_mode == "subway" else "fa-bus",
                 "estimated": transit_route["estimated"],
                 "distance_miles": round(transit_route["distance_meters"] / 1609.34, 2),
             }
@@ -123,18 +123,25 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
 
     if "bike" in modes:
         bike_route = get_route(origin, destination, mode="bicycling")
-        bike_cost = round(
-            (Config.CITIBIKE_MONTHLY / 4.33) if days >= 4 else min(days * Config.CITIBIKE_DAY_PASS, days * trips * Config.CITIBIKE_SINGLE_RIDE),
-            2,
-        )
+        bike_minutes = round(bike_route["duration_seconds"] / 60)
+        bike = bike_week(days, trips, bike_minutes)
+        if bike["option"] == "annual":
+            summary = f"Uses the ${Config.CITIBIKE_ANNUAL:.0f} annual membership, billed up front, spread over 52 weeks."
+        elif bike["option"] == "day pass":
+            summary = f"Uses a ${Config.CITIBIKE_DAY_PASS:.0f} day pass for each day you ride."
+        else:
+            summary = f"Uses single rides at ${Config.CITIBIKE_SINGLE_RIDE:.2f} each."
+        summary += " Classic bikes only. E-bikes cost more."
+        if bike["extra"]:
+            summary += f" Includes ${bike['extra']:.2f} for rides over the time limit."
         plans.append(
             {
-                "plan_name": "Citi Bike flex plan",
+                "plan_name": "Citi Bike",
                 "mode": "bike",
-                "weekly_cost": bike_cost,
-                "duration_minutes": round(bike_route["duration_seconds"] / 60),
+                "weekly_cost": bike["cost"],
+                "duration_minutes": bike_minutes,
                 "best_for": "Short hops and flexibility",
-                "summary": "Great when your campus is within a few miles.",
+                "summary": summary,
                 "icon": "fa-bicycle",
                 "estimated": bike_route["estimated"],
                 "distance_miles": round(bike_route["distance_meters"] / 1609.34, 2),
@@ -156,7 +163,7 @@ def build_commute_plans(profile_data: dict) -> list[dict]:
                 "weekly_cost": car_cost["total"],
                 "duration_minutes": round(car_cost["drive_time"] / 60),
                 "best_for": "Door-to-door speed",
-                "summary": "Fastest when you need control, but cost climbs fast.",
+                "summary": "Door to door, but parking and tolls add up fast.",
                 "icon": "fa-car-side",
                 "estimated": car_cost["estimated"],
                 "distance_miles": car_cost["distance_miles"],
@@ -204,7 +211,16 @@ def results():
     sort_by = sanitize(request.values.get("sort", "cheapest")) or "cheapest"
     if sort_by not in {"cheapest", "fastest"}:
         sort_by = "cheapest"
-    plans = build_commute_plans(profile_data)
+    page = {
+        "data": profile_data,
+        "sort_by": sort_by,
+        "known_places": known_place_labels() if not Config.GOOGLE_MAPS_API_KEY else [],
+    }
+    try:
+        plans = build_commute_plans(profile_data)
+    except UnknownPlaceError as exc:
+        status = 422 if request.method == "POST" else 200
+        return render_template("planner/results.html", plans=[], place_error=str(exc), **page), status
     ordered_plans = _sorted_plans(plans, sort_by)
     cheapest_plan = min(plans, key=lambda plan: plan.get("weekly_cost", float("inf")))
     fastest_plan = min(plans, key=lambda plan: plan.get("duration_minutes", float("inf")))
@@ -218,9 +234,8 @@ def results():
 
     return render_template(
         "planner/results.html",
-        data=profile_data,
         plans=ordered_plans,
-        sort_by=sort_by,
+        **page,
         cheapest_plan_name=cheapest_plan["plan_name"],
         fastest_plan_name=fastest_plan["plan_name"],
         recommendation=recommendation,

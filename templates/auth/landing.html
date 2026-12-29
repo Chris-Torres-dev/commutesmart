@@ -24,11 +24,11 @@
       <div class="hero-orbit hero-orbit--two"></div>
       <div class="route-poster">
         <div class="route-poster__top">
-          <span class="badge badge-yellow">Fast + cheap</span>
-          <span class="route-poster__time">42 min</span>
+          <span class="badge badge-yellow">Example</span>
+          <span class="route-poster__time">7 days</span>
         </div>
-        <h2>Hunter College to Brooklyn</h2>
-        <p>Cheapest this week: OMNY weekly cap</p>
+        <h2>14 subway rides in a week</h2>
+        <p>The weekly fare cap applies on its own</p>
         <div class="route-stops">
           <span>Home</span>
           <span></span>
@@ -37,11 +37,11 @@
         <div class="route-metrics">
           <div>
             <p class="label">This Week</p>
-            <p class="big-number">$34</p>
+            <p class="big-number">${{ "%.0f"|format(prices.transit_weekly_cap.amount) }}</p>
           </div>
           <div>
             <p class="label">You Save</p>
-            <p class="big-number savings-text">$18</p>
+            <p class="big-number savings-text">${{ "%.0f"|format(prices.transit_ride.amount * 14 - prices.transit_weekly_cap.amount) }}</p>
           </div>
         </div>
       </div>

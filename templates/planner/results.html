@@ -11,15 +11,22 @@
       </div>
     </div>
 
+    {% if place_error %}
+      <section class="surface-panel place-error" role="alert">
+        <h2>We need a clearer address</h2>
+        <p>{{ place_error }}</p>
+      </section>
+    {% endif %}
+
     <form class="surface-panel planner-form" id="plan-form" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
       <label class="input-group">
         <span>Origin</span>
-        <input type="text" name="origin" value="{{ data.origin }}" placeholder="Brooklyn, NY">
+        <input type="text" name="origin" value="{{ data.origin|plain }}" list="known-places" placeholder="Brooklyn, NY">
       </label>
       <label class="input-group">
         <span>Destination</span>
-        <input type="text" name="destination" value="{{ data.destination }}" placeholder="Hunter College, New York, NY">
+        <input type="text" name="destination" value="{{ data.destination|plain }}" list="known-places" placeholder="Hunter College, New York, NY">
       </label>
       <label class="input-group">
         <span>Days</span>
@@ -39,7 +46,7 @@
       </label>
       <label class="input-group">
         <span>Budget</span>
-        <input type="number" name="weekly_budget" value="{{ data.weekly_budget }}" min="10" max="300" step="1">
+        <input type="number" name="weekly_budget" value="{{ '%g'|format(data.weekly_budget) }}" min="10" max="300" step="1">
       </label>
       <div class="planner-modes">
         {% for mode in ["subway","bus","bike","car"] %}
@@ -49,16 +56,25 @@
           </label>
         {% endfor %}
       </div>
+      {% if known_places %}
+        <datalist id="known-places">
+          {% for place in known_places %}<option value="{{ place }}"></option>{% endfor %}
+        </datalist>
+      {% endif %}
       <button class="btn-primary" id="plan-submit" type="submit">Find my plan</button>
     </form>
 
     <div id="plan-loading" style="display:none; text-align:center; padding:2rem;">
       <p style="color:var(--baby-blue); font-weight:700; font-size:14px;">
-        Checking MTA, Citi Bike, and your budget...
+        Comparing your options...
       </p>
     </div>
 
-    <p class="section-copy">Sample costs use historical rates. Check current fares, tolls and parking before you travel.</p>
+    {% if plans %}
+    <p class="section-copy trip-note">
+      <a href="#prices">Prices checked {{ prices_checked }}</a>.
+      {% if plans[0].estimated %}Distance and time are estimates based on neighborhood centers, not a real route. Check a map before you travel.{% endif %}
+    </p>
 
     <div class="planner-toolbar">
       <div class="planner-toggle" data-sort-buttons>
@@ -113,7 +129,10 @@
           {% endif %}
 
           {% if plan.estimated %}
-            <span class="badge badge-orange">Estimated</span>
+            <p class="section-copy">
+              <span class="badge badge-orange">Estimate</span>
+              About {{ "%.1f"|format(plan.distance_miles) }} miles each way
+            </p>
           {% endif %}
 
           <form method="post" action="{{ url_for('planner.select_plan') }}">
@@ -132,6 +151,9 @@
       <p class="section-copy">{{ recommendation.tip }}</p>
       <p class="savings-text">{{ recommendation.savings_message }}</p>
     </section>
+    {% endif %}
+
+    {% include "planner/_prices.html" %}
 
     {% if citibike_snapshot %}
       <section class="surface-panel">

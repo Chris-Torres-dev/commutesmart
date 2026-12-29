@@ -10,6 +10,7 @@ from flask import flash, session
 from flask_login import current_user
 
 from config import Config
+from services.pricing import bike_week, transit_week
 
 DEFAULT_ONBOARDING_DATA = {
     "home_address": "",
@@ -19,7 +20,7 @@ DEFAULT_ONBOARDING_DATA = {
     "trips_per_day": 2,
     "commute_time_preference": "AM",
     "transport_modes": ["subway"],
-    "weekly_budget": 34.0,
+    "weekly_budget": Config.DEFAULT_WEEKLY_BUDGET,
     "car_mpg": Config.DEFAULT_MPG,
     "budget_alert_50": True,
     "budget_alert_80": True,
@@ -171,28 +172,23 @@ def estimate_weekly_cost(data: dict[str, Any]) -> float:
     trips = int(data.get("trips_per_day") or 2)
     modes = data.get("transport_modes") or ["subway"]
 
-    if "bike" in modes and days >= 4:
-        bike_week = round(Config.CITIBIKE_MONTHLY / 4.33, 2)
-    else:
-        bike_week = round(min(days * Config.CITIBIKE_DAY_PASS, trips * days * Config.CITIBIKE_SINGLE_RIDE), 2)
-
-    transit_week = min(Config.OMNY_WEEKLY_CAP, Config.OMNY_PER_RIDE * days * trips)
+    transit_cost = transit_week(days, trips)["cost"]
     car_week = round((days * trips * 4.75) + (days * 15), 2)
 
     estimates = []
     if "subway" in modes or "bus" in modes:
-        estimates.append(transit_week)
+        estimates.append(transit_cost)
     if "bike" in modes:
-        estimates.append(bike_week)
+        estimates.append(bike_week(days, trips)["cost"])
     if "car" in modes:
         estimates.append(car_week)
 
-    return round(min(estimates) if estimates else transit_week, 2)
+    return round(min(estimates) if estimates else transit_cost, 2)
 
 
 def budget_recommendation(data: dict[str, Any]) -> dict[str, float]:
     cheapest = estimate_weekly_cost(data)
-    suggested = max(34.0, round(cheapest + 5, 2))
+    suggested = max(Config.DEFAULT_WEEKLY_BUDGET, round(cheapest + 5, 2))
     return {"cheapest": cheapest, "suggested": suggested}
 
 

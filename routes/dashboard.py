@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+
 from flask import Blueprint, render_template
 from flask_login import current_user
 
@@ -11,6 +13,9 @@ from routes.planner import build_commute_plans
 from services.ai_service import get_recommendation
 from services.mta_service import get_mta_snapshot
 from services.news_service import get_news
+from services.places import UnknownPlaceError
+
+logger = logging.getLogger(__name__)
 
 dashboard_bp = Blueprint("dashboard", __name__, url_prefix="/dashboard")
 
@@ -29,21 +34,17 @@ def home():
     data = get_onboarding_data()
     subway_lines = data.get("subway_lines") or []
 
+    place_error = None
     try:
         plans = build_commute_plans({**data, "origin": data.get("home_address"), "destination": data.get("school_address")})
+    except UnknownPlaceError as exc:
+        plans, place_error = [], str(exc)
     except Exception:
-        plans = [
-            {
-                "plan_name": "Pay-per-ride",
-                "mode": "subway",
-                "weekly_cost": min(Config.OMNY_WEEKLY_CAP, Config.OMNY_PER_RIDE * int(data.get("days_per_week", 4)) * int(data.get("trips_per_day", 2))),
-                "duration_minutes": 42,
-                "best_for": "Fallback route",
-            }
-        ]
+        logger.exception("Could not build commute plans for the dashboard")
+        plans, place_error = [], "We couldn't work out your trip right now. Please try again."
 
-    cheapest = min(plans, key=lambda plan: plan.get("weekly_cost", float("inf")))
-    fastest = min(plans, key=lambda plan: plan.get("duration_minutes", float("inf")))
+    cheapest = min(plans, key=lambda plan: plan.get("weekly_cost", float("inf")), default=None)
+    fastest = min(plans, key=lambda plan: plan.get("duration_minutes", float("inf")), default=None)
 
     try:
         mta_snapshot = get_mta_snapshot(subway_lines)
@@ -56,11 +57,14 @@ def home():
         news_cards = Config.FALLBACK_NEWS
 
     finance_payload = build_finance_payload(data)
-    recommendation = get_recommendation(
-        data,
-        plans,
-        context={"dashboard": True, "alerts": mta_snapshot.get("subway_alerts", [])[:2]},
-    )
+    if plans:
+        recommendation = get_recommendation(
+            data,
+            plans,
+            context={"dashboard": True, "alerts": mta_snapshot.get("subway_alerts", [])[:2]},
+        )
+    else:
+        recommendation = {"best_plan": "No trip yet", "reason": "Fix your trip and I can compare your options.", "tip": ""}
 
     active_plan = None
     if current_user.is_authenticated:
@@ -73,6 +77,7 @@ def home():
         "dashboard/home.html",
         data=data,
         cheapest=cheapest,
+        place_error=place_error,
         fastest=fastest,
         mta_snapshot=mta_snapshot,
         finance=finance_payload,

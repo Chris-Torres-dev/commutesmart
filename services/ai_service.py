@@ -10,13 +10,15 @@ from typing import Any
 
 from openai import APIConnectionError, APITimeoutError, AuthenticationError, OpenAI
 
-from config import Config
+from config import PRICES_CHECKED, Config
 from routes import mode_label
 from services import make_cache_key
+from services.pricing import transit_week
 
 logger = logging.getLogger(__name__)
 
 DAILY_AI_CALL_LIMIT = Config.DAILY_AI_CALL_LIMIT
+MAX_DAILY_BIKE_MILES = 5
 _ai_cache: dict[str, tuple[dict[str, Any], float]] = {}
 _ai_counter = {"day": date.today().isoformat(), "count": 0}
 
@@ -29,27 +31,25 @@ def _reset_daily_counter_if_needed() -> None:
 
 
 def _rule_based_pick(profile: dict[str, Any], plans: list[dict[str, Any]]) -> dict[str, Any]:
-    budget = float(profile.get("weekly_budget") or 34)
-    modes = profile.get("transport_modes") or []
-    cheapest_plan = min(plans, key=lambda plan: plan.get("weekly_cost", float("inf")), default=None)
-    bike_plan = next((plan for plan in plans if plan.get("mode") == "bike"), None)
-
-    if budget < 35:
-        best_plan = next((plan for plan in plans if plan.get("plan_name") == "OMNY weekly cap"), cheapest_plan)
-        reason = "Your budget is tight, so a capped transit plan keeps the week predictable."
-    elif bike_plan and bike_plan.get("distance_miles", 99) < 3:
-        best_plan = bike_plan
-        reason = "A short ride makes Citi Bike the cheapest flexible option."
-    else:
-        best_plan = cheapest_plan
-        reason = "Pay-per-ride keeps costs low without locking you into extra spend."
+    budget = float(profile.get("weekly_budget") or Config.DEFAULT_WEEKLY_BUDGET)
+    # A cheap plan is no use if the ride is too long to do every day.
+    practical = [
+        plan for plan in plans if plan.get("mode") != "bike" or plan.get("distance_miles", 0) <= MAX_DAILY_BIKE_MILES
+    ]
+    best_plan = min(practical or plans, key=lambda plan: plan.get("weekly_cost", float("inf")), default=None)
 
     if not best_plan:
-        best_plan = {
-            "mode": "subway",
-            "plan_name": "Pay-per-ride",
-            "weekly_cost": min(Config.OMNY_WEEKLY_CAP, Config.OMNY_PER_RIDE * 8),
-        }
+        weekly = transit_week(int(profile.get("days_per_week") or 4), int(profile.get("trips_per_day") or 2))
+        best_plan = {"mode": "subway", "plan_name": "Subway", "weekly_cost": weekly["cost"]}
+
+    if best_plan.get("weekly_cost", 0) > budget:
+        reason = f"This is the lowest practical cost we found, but it is over your ${budget:.0f} budget."
+    elif best_plan.get("mode") == "bike" and practical:
+        reason = "A short ride makes Citi Bike the cheapest flexible option."
+    elif best_plan.get("cap_applied"):
+        reason = f"You ride enough to reach the ${Config.OMNY_WEEKLY_CAP:.0f} weekly cap, so extra rides are free."
+    else:
+        reason = "It has the lowest practical weekly cost of the options you picked."
 
     return {
         "best_plan": best_plan.get("plan_name") or mode_label(best_plan.get("mode", "subway")),
@@ -153,12 +153,14 @@ def get_chat_reply(
 
     system_prompt = (
         "You are CommuteSmart's AI assistant for NYC students. "
-        "You know NYC subway and bus service, MTA fares, OMNY, MetroCard, Citi Bike, car commuting costs, "
+        "You know NYC subway and bus service, MTA fares, OMNY, Citi Bike, car commuting costs, "
         "Fair Fares, CUNY ASAP, and common student commute tradeoffs across the city. "
+        f"Prices checked {PRICES_CHECKED}: subway and local bus ${Config.OMNY_PER_RIDE:.2f} a ride, capped automatically at "
+        f"${Config.OMNY_WEEKLY_CAP:.2f} in 7 days. Unlimited MetroCards are no longer sold. "
         "You can answer any commute or transit question, not just preset ones. "
         "You should feel like a knowledgeable NYC commuter friend: warm, practical, specific, and concise.\n\n"
         f"Student context: they live near {context.get('home') or 'unknown'}, go to {context.get('school') or 'unknown'}, "
-        f"have a weekly commute budget of ${float(context.get('budget') or 34.0):.2f}, use {', '.join(methods)}, "
+        f"have a weekly commute budget of ${float(context.get('budget') or Config.DEFAULT_WEEKLY_BUDGET):.2f}, use {', '.join(methods)}, "
         f"and commute {int(context.get('days_per_week') or 4)} days per week.\n\n"
         "Use the conversation history for follow-up questions, short references, and pronouns like 'what trains?' or 'is that cheaper?'. "
         "Answer the exact question asked. Mention uncertainty briefly if exact live data is unavailable, then give the best next-step advice. "
@@ -221,7 +223,7 @@ def answer_commute_question(
     chat_context = {
         "home": profile.get("home_address") or profile.get("origin") or "unknown",
         "school": profile.get("school_name") or profile.get("school_address") or profile.get("destination") or "unknown",
-        "budget": profile.get("weekly_budget") or 34.0,
+        "budget": profile.get("weekly_budget") or Config.DEFAULT_WEEKLY_BUDGET,
         "methods": profile.get("transport_modes") or ["subway"],
         "days_per_week": profile.get("days_per_week") or 4,
     }
@@ -232,7 +234,7 @@ if __name__ == "__main__":
     print("Testing ai_service...")
     result = get_recommendation(
         {"weekly_budget": 30, "transport_modes": ["subway", "bike"], "days_per_week": 4, "trips_per_day": 2},
-        [{"plan_name": "OMNY weekly cap", "mode": "subway", "weekly_cost": 34}],
+        [{"plan_name": "Subway", "mode": "subway", "weekly_cost": 24}],
     )
     print(f"Result: {result}")
     print("✅ ai_service OK" if result is not None else "⚠ ai_service returned None (check API key)")

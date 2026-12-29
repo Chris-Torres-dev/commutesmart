@@ -367,6 +367,7 @@
 .plan-card {
   display: grid;
   gap: 1rem;
+  align-content: start;
 }
 
 .plan-card--cheapest {
@@ -500,4 +501,105 @@
   .error-card {
     padding: 12px;
   }
+}
+
+.place-error {
+  display: grid;
+  gap: 0.75rem;
+  justify-items: start;
+  border-color: var(--orange);
+  overflow-wrap: anywhere;
+}
+
+.trip-note {
+  margin: 0.75rem 0 1.25rem;
+}
+
+.trip-note a,
+.price-list a {
+  text-decoration: underline;
+}
+
+.price-list summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--baby-blue);
+}
+
+.price-list > p {
+  margin-top: 1rem;
+}
+
+.price-list ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.price-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.price-list li > div:first-child {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.price-amount,
+.price-note {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.price-source {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.planner-shell .trip-note {
+  margin: 0;
+}
+
+.landing-hero__visual {
+  overflow: hidden;
+}
+
+.finance-grid > *,
+.plans-grid > *,
+.dashboard-grid > * {
+  min-width: 0;
+}
+
+.panel-header {
+  margin-bottom: 0.9rem;
+}
+
+.panel-header .badge {
+  justify-self: start;
+}
+
+.budget-preset-row {
+  margin-bottom: 1rem;
+}
+
+#export-output {
+  width: 100%;
+}
+
+.finance-shell > * {
+  min-width: 0;
+}
+
+.onboarding-topbar .btn-secondary {
+  white-space: nowrap;
+}
+
+#prices {
+  scroll-margin-top: 10rem;
 }

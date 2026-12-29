@@ -1,0 +1,31 @@
+<details class="surface-panel price-list" id="prices">
+  <summary>Prices checked {{ prices_checked }}. See every price and its source</summary>
+  <p class="section-copy">Official prices come from the operator's or agency's own page. Estimates do not, so check them yourself.</p>
+  <ul>
+    {% for price in prices.values() %}
+      <li>
+        <div>
+          <strong>{{ price.label }}</strong>
+          <span class="price-amount">${{ "%.2f"|format(price.amount) }} {{ price.unit }}</span>
+          {% if price.note %}<span class="price-note">{{ price.note }}</span>{% endif %}
+        </div>
+        <div class="price-source">
+          {% if price.verified %}
+            <span class="badge badge-sage">Official</span>
+          {% else %}
+            <span class="badge badge-orange" data-price="estimate">Estimate</span>
+          {% endif %}
+          {% if price.source_url %}<a href="{{ price.source_url }}" target="_blank" rel="noreferrer" aria-label="Source for {{ price.label }}">Source</a>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+  </ul>
+  {% if upcoming_price_changes %}
+    <p class="label">Changes not included yet</p>
+    <ul>
+      {% for change in upcoming_price_changes %}
+        <li><span>{{ change.text }}</span> <a href="{{ change.source_url }}" target="_blank" rel="noreferrer" aria-label="Source for this change">Source</a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</details>
